@@ -120,7 +120,11 @@ fn set_capture_excluded(hwnd: Hwnd, excluded: bool) {
 pub fn capture_ui_active() -> bool {
     let (_vx, _vy, vw, vh) = win::virtual_screen_rect();
     let desktop_area = (vw as i64 * vh as i64).max(1);
+    let own = win::own_pid();
     for hwnd in win::top_level_windows() {
+        if win::window_pid(hwnd) == own {
+            continue;
+        }
         unsafe {
             if IsWindowVisible(win::h(hwnd)) == 0 {
                 continue;
