@@ -33,6 +33,12 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 }
 
 fn main() {
+    // Physical pixels everywhere, so overlays cover screens with any scaling.
+    unsafe {
+        windows_sys::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
+            windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        );
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--install-update") {
         std::process::exit(run_installer(&args));

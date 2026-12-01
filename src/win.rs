@@ -60,7 +60,10 @@ pub fn is_window(hwnd: Hwnd) -> bool {
 
 pub fn window_title(hwnd: Hwnd) -> String {
     let mut buf = [0u16; 512];
-    let n = unsafe { GetWindowTextW(h(hwnd), buf.as_mut_ptr(), buf.len() as i32) };
+    // InternalGetWindowText never sends WM_GETTEXT, so it cannot block on a
+    // busy or waiting thread (GetWindowTextW does for windows in our own
+    // process, which once deadlocked startup).
+    let n = unsafe { InternalGetWindowText(h(hwnd), buf.as_mut_ptr(), buf.len() as i32) };
     if n <= 0 {
         return String::new();
     }

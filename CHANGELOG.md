@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [3.0.2] - 2026-12-01
+
+### Fixed
+- **The window never opened when the dimmer started with an overlay** (only
+  the screen dimmed). Startup deadlocked: the dimmer thread asked one of the
+  main thread's windows for its title while the main thread was waiting for
+  it. Window titles are now read without sending messages, the screenshot
+  detector skips the app's own windows, and the app declares per-monitor DPI
+  awareness so overlays fit scaled screens.
+
 ## [3.0.1] - 2026-11-28
 
 ### Changed
