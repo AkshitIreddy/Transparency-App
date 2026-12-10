@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [3.0.3] - 2026-12-10
+
+### Fixed
+- **Flicker in fullscreen and borderless games on a dimmed screen.** Every
+  2 seconds the dimmer rewrote its gamma and pulled its overlay back on top,
+  fighting games that set their own gamma or keep their window in front. The
+  dimmer now leaves a screen alone while a fullscreen app is in front of it
+  and re-applies the dim when you leave fullscreen. Changes you make yourself
+  (settings, tray, hotkey) still apply straight away.
+
 ## [3.0.2] - 2026-12-01
 
 ### Fixed
