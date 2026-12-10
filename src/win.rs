@@ -16,7 +16,8 @@ use windows_sys::Win32::Devices::Display::{
 use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, MONITOR_DEFAULTTONULL,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
@@ -233,6 +234,45 @@ pub fn window_rect(hwnd: Hwnd) -> (i32, i32, i32, i32) {
     let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     unsafe { GetWindowRect(h(hwnd), &mut r) };
     (r.left, r.top, r.right, r.bottom)
+}
+
+/// The screen (x, y, w, h) that a fullscreen app in front covers: a game or
+/// video, borderless or exclusive. None while the foreground is a normal
+/// window, the desktop, the taskbar or one of our own windows.
+pub fn fullscreen_screen() -> Option<(i32, i32, i32, i32)> {
+    let fg = foreground_window();
+    if fg == 0 || window_pid(fg) == own_pid() {
+        return None;
+    }
+    if matches!(
+        window_class(fg).as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    ) {
+        return None;
+    }
+    let style = unsafe { GetWindowLongW(h(fg), GWL_STYLE) } as u32;
+    if style & WS_CAPTION == WS_CAPTION {
+        return None;
+    }
+    let mon = unsafe {
+        let hmon = MonitorFromWindow(h(fg), MONITOR_DEFAULTTONULL);
+        if hmon.is_null() {
+            return None;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut info) == 0 {
+            return None;
+        }
+        info.rcMonitor
+    };
+    let mon = (mon.left, mon.top, mon.right, mon.bottom);
+    covers(window_rect(fg), mon).then(|| (mon.0, mon.1, mon.2 - mon.0, mon.3 - mon.1))
+}
+
+/// True when window edges (l, t, r, b) cover the whole screen (l, t, r, b).
+pub fn covers(win: (i32, i32, i32, i32), screen: (i32, i32, i32, i32)) -> bool {
+    win.0 <= screen.0 && win.1 <= screen.1 && win.2 >= screen.2 && win.3 >= screen.3
 }
 
 // --- transparency and styles ------------------------------------------------
@@ -514,4 +554,22 @@ pub fn enum_monitors() -> Vec<Monitor> {
         .collect();
     monitors.sort_by_key(|m| (m.number, m.rect.0, m.rect.1));
     monitors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::covers;
+
+    #[test]
+    fn fullscreen_cover_check() {
+        let laptop = (0, 0, 2560, 1600);
+        // Borderless game: exactly the screen.
+        assert!(covers((0, 0, 2560, 1600), laptop));
+        // Exclusive or oversized window still covers it.
+        assert!(covers((-8, -8, 2568, 1608), laptop));
+        // Maximised window stops at the taskbar.
+        assert!(!covers((-8, -8, 2568, 1528), laptop));
+        // Window on the next screen.
+        assert!(!covers((2560, 0, 6000, 1440), laptop));
+    }
 }

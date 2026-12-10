@@ -156,6 +156,8 @@ pub struct Dimmer {
     gamma: GammaManager<GdiGamma>,
     enabled: bool,
     capture_active: bool,
+    /// Screens left alone because a fullscreen app is in front of them.
+    hands_off: HashSet<String>,
     pub modes: HashMap<String, Mode>,
 }
 
@@ -171,6 +173,7 @@ impl Dimmer {
             gamma,
             enabled: false,
             capture_active: false,
+            hands_off: HashSet::new(),
             modes: HashMap::new(),
         }
     }
@@ -191,7 +194,12 @@ impl Dimmer {
 
     /// Bring screens in line with the settings. `repair` also resets stray
     /// dims on screens we are not dimming (startup and display changes).
-    pub fn sync(&mut self, settings: &Settings, repair: bool) {
+    /// `background` marks the periodic and display change re-checks: those
+    /// leave a dimmed screen alone while a fullscreen app (a game, a video)
+    /// is in front of it, because many games set their own gamma and keep
+    /// their window on top, and fighting them every few seconds flickers.
+    /// The dim is re-applied once the fullscreen app is gone.
+    pub fn sync(&mut self, settings: &Settings, repair: bool, background: bool) {
         self.enabled = settings.dimmer_enabled;
         let monitors = win::enum_monitors();
         let screens: Vec<Screen> = monitors.iter().map(|m| Screen { id: &m.id, device: &m.device }).collect();
@@ -206,10 +214,33 @@ impl Dimmer {
             vec![]
         };
 
+        let fullscreen = if background { win::fullscreen_screen() } else { None };
+        let hands_off: HashSet<String> = targets
+            .iter()
+            .filter(|m| Some(m.rect) == fullscreen)
+            .map(|m| m.id.clone())
+            .collect();
+        if hands_off != self.hands_off {
+            for m in targets.iter().filter(|m| hands_off.contains(&m.id) && !self.hands_off.contains(&m.id)) {
+                crate::log::info(format!("fullscreen app on {}: dimmer paused for that screen", m.device));
+            }
+            self.hands_off = hands_off;
+        }
+
         let mut gamma_ids: HashSet<String> = HashSet::new();
         let mut overlay_alpha: HashMap<String, u8> = HashMap::new();
-        self.modes.clear();
+        let previous_modes = std::mem::take(&mut self.modes);
         for m in &targets {
+            if self.hands_off.contains(&m.id) {
+                // Keep whatever we already did there, change nothing.
+                if self.gamma.is_dirty(&m.id) {
+                    gamma_ids.insert(m.id.clone());
+                }
+                if let Some(mode) = previous_modes.get(&m.id) {
+                    self.modes.insert(m.id.clone(), *mode);
+                }
+                continue;
+            }
             let requested = settings.level_for(&m.id).min(MAX_DIM);
             let screen = Screen { id: &m.id, device: &m.device };
             match self.gamma.apply(&screen, requested) {
@@ -235,7 +266,7 @@ impl Dimmer {
             // Virtual displays (remote desktop adapters) are never touched.
             let physical: Vec<Screen> = monitors
                 .iter()
-                .filter(|m| m.kind != win::MonitorKind::Virtual)
+                .filter(|m| m.kind != win::MonitorKind::Virtual && !self.hands_off.contains(&m.id))
                 .map(|m| Screen { id: &m.id, device: &m.device })
                 .collect();
             self.gamma.repair_strays(&physical, &gamma_ids);
@@ -245,6 +276,7 @@ impl Dimmer {
         let stale: Vec<String> = self
             .overlays
             .keys()
+            .filter(|id| !self.hands_off.contains(*id))
             .filter(|id| overlay_alpha.get(*id).copied().unwrap_or(0) == 0 || !rects.contains_key(*id))
             .cloned()
             .collect();
@@ -253,7 +285,7 @@ impl Dimmer {
         }
         for (id, rect) in &rects {
             let alpha = overlay_alpha.get(id).copied().unwrap_or(0);
-            if alpha == 0 {
+            if alpha == 0 || self.hands_off.contains(id) {
                 continue;
             }
             match self.overlays.get(id).copied() {

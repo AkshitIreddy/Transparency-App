@@ -281,9 +281,20 @@ impl State {
         *self.core.hotkey_failures.lock().unwrap() = failed;
     }
 
+    /// Apply a change the user made (settings, tray, hotkey) right away.
     fn sync(&mut self, repair: bool) {
+        self.sync_with(repair, false);
+    }
+
+    /// Periodic and display change re-checks, which back off from a screen
+    /// while a fullscreen app is in front of it.
+    fn sync_background(&mut self, repair: bool) {
+        self.sync_with(repair, true);
+    }
+
+    fn sync_with(&mut self, repair: bool, background: bool) {
         let settings = self.core.config.settings();
-        self.dimmer.sync(&settings, repair);
+        self.dimmer.sync(&settings, repair, background);
         *self.core.dimmer_modes.lock().unwrap() = self.dimmer.modes.clone();
 
         // Keep a slow tick while dimming (keeps overlays on top and follows
@@ -504,11 +515,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     if st.dimmer.enabled() && st.dimmer.has_overlays() {
                         st.dimmer.set_capture_active(crate::dimmer::capture_ui_active());
                     }
-                    st.sync(false);
+                    st.sync_background(false);
                 }
                 TIMER_RESYNC_1 | TIMER_RESYNC_2 | TIMER_RESYNC_3 => {
                     KillTimer(hwnd, id);
-                    st.sync(true);
+                    st.sync_background(true);
                     st.core.refresh_monitors();
                 }
                 TIMER_CAPTURE => {
